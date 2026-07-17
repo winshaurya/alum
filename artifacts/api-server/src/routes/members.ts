@@ -6,18 +6,10 @@ const BIN_ID  = process.env.JSONBIN_BIN_ID  ?? "";
 const API_KEY = process.env.JSONBIN_API_KEY ?? "";
 const BIN_URL = `https://api.jsonbin.io/v3/b/${BIN_ID}`;
 
-// JSONBin supports two key types:
-//   Master Key  → X-Master-Key header (full account access)
-//   Access Key  → X-Access-Key header (scoped access)
-// We detect which to use by the key prefix; both start with $2a$ but
-// Master Keys are generated under "Master Key" section. Since the user
-// may supply either, we always send both headers — JSONBin ignores the
-// one that doesn't match.
+// This project uses a JSONBin Access Key (not Master Key).
+// Access Keys must be sent via X-Access-Key; sending X-Master-Key causes 401.
 function authHeaders(): Record<string, string> {
-  return {
-    "X-Master-Key": API_KEY,
-    "X-Access-Key": API_KEY,
-  };
+  return { "X-Access-Key": API_KEY };
 }
 
 function notConfigured(res: any) {

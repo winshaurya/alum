@@ -14,15 +14,21 @@ export default function Registry() {
     query: { queryKey: getListMembersQueryKey() }
   });
 
-  const filteredMembers = members?.filter(m => {
+  // Guard: API returns an array; normalise to [] if something unexpected arrives
+  const memberList = Array.isArray(members) ? members : [];
+
+  const filteredMembers = memberList.filter(m => {
+    if (!search) return true;
     const term = search.toLowerCase();
     return (
       (m.fullName && m.fullName.toLowerCase().includes(term)) ||
+      (m.name && m.name.toLowerCase().includes(term)) ||
       (m.email && m.email.toLowerCase().includes(term)) ||
+      (m.contact && m.contact.toLowerCase().includes(term)) ||
       (m.organization && m.organization.toLowerCase().includes(term)) ||
       (m.mobile && m.mobile.toLowerCase().includes(term))
     );
-  }) ?? [];
+  });
 
   const handleExportCSV = () => {
     if (!members || members.length === 0) return;
@@ -122,14 +128,14 @@ export default function Registry() {
                 </td>
               </tr>
             ) : (
-              filteredMembers.map((m) => (
-                <tr key={m.rowIndex} className="hover:bg-primary/10 transition-colors">
-                  <td className="p-4 text-foreground/50">{m.rowIndex}</td>
-                  <td className="p-4 font-bold">{m.fullName}</td>
+              filteredMembers.map((m, idx) => (
+                <tr key={m.id ?? m.rowIndex ?? idx} className="hover:bg-primary/10 transition-colors">
+                  <td className="p-4 text-foreground/50">{m.rowIndex ?? idx + 1}</td>
+                  <td className="p-4 font-bold">{m.fullName || m.name || '-'}</td>
                   <td className="p-4">{m.organization || '-'}</td>
                   <td className="p-4 text-foreground/70">{m.designation || '-'}</td>
-                  <td className="p-4 whitespace-nowrap">{m.mobile || '-'}</td>
-                  <td className="p-4">{m.email || '-'}</td>
+                  <td className="p-4 whitespace-nowrap">{m.mobile || m.contact || '-'}</td>
+                  <td className="p-4">{m.email || m.contact || '-'}</td>
                   <td className="p-4">
                     {m.membershipType ? (
                       <span className={`inline-block px-3 py-1 text-sm font-bold uppercase tracking-widest border-2 border-foreground ${m.membershipType.toLowerCase().includes('life') ? 'bg-primary' : 'bg-transparent'}`}>
@@ -137,7 +143,7 @@ export default function Registry() {
                       </span>
                     ) : '-'}
                   </td>
-                  <td className="p-4 text-foreground/70 whitespace-nowrap">{m.submittedAt || '-'}</td>
+                  <td className="p-4 text-foreground/70 whitespace-nowrap">{m.submittedAt || m.date || '-'}</td>
                 </tr>
               ))
             )}
