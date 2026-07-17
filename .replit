@@ -24,3 +24,4 @@ timeoutMs = 20000
 [userenv.shared]
 SHEET_TAB = "Registration Data"
 SPREADSHEET_ID = "1HmLWkhgX2enp4SkL9R3Dkn79R7n4-o_k7V9lHMH8Kng"
+JSONBIN_BIN_ID = "6a5a3551f5f4af5e299ca066"
