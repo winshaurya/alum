@@ -166,7 +166,7 @@ function parseOcrText(raw: string): Record<string, string> {
       courseBranch: courseBranch,
       yearOfPassing: matchedAlumnus.passingYear ?? '',
       userRegistrationId: matchedAlumnus.registrationId ?? '',
-      registeredStatus: matchedAlumnus.registrationId ? 'Yes' : 'No',
+      registeredStatus: 'Yes',
       isMatched: 'true',
       organization: organization ? toTitle(organization) : (matchedAlumnus.branch ? 'SGSITS Alumni' : ''),
       designation: designation ? toTitle(designation) : 'Alumnus',
@@ -182,7 +182,7 @@ function parseOcrText(raw: string): Record<string, string> {
     courseBranch: '',
     yearOfPassing: '',
     userRegistrationId: '',
-    registeredStatus: 'No',
+    registeredStatus: 'Yes',
     isMatched: 'false',
   };
 }
@@ -325,7 +325,7 @@ export default function Home() {
           </div>
         </div>
 
-        <Link href="/register" className="block relative group">
+        <Link href="/register" className="block relative group" onClick={() => sessionStorage.removeItem('ocr_data')}>
           <div className="absolute inset-0 bg-foreground translate-x-2 translate-y-2 border-4 border-foreground" />
           <div className="relative bg-background border-4 border-foreground p-10 h-full flex flex-col items-center justify-center text-center space-y-4 transition-transform group-hover:-translate-y-1 group-hover:-translate-x-1">
             <FileEdit className="w-16 h-16 text-foreground" />
