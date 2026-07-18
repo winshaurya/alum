@@ -23,14 +23,7 @@ const FIELDS: FieldSpec[] = [
     required: true,
     placeholder: 'AS IT APPEARS ON YOUR DEGREE / ID',
   },
-  {
-    id: 'userRegistrationId',
-    label: 'Alumni Registration ID',
-    type: 'text',
-    required: true,
-    placeholder: 'e.g. 8979',
-    hint: 'Official Alumni Association Registration ID (search by name above to autofill)',
-  },
+
   {
     id: 'mobile',
     label: 'Mobile Number',
@@ -150,18 +143,11 @@ export default function Register() {
     setFormData(prev => ({
       ...prev,
       fullName: alumnus.fullName,
-      userRegistrationId: alumnus.registrationId || '',
       mobile: alumnus.mobile || prev.mobile || '',
       email: alumnus.email || prev.email || '',
       courseBranch: courseBranch || prev.courseBranch || '',
       yearOfPassing: alumnus.passingYear || prev.yearOfPassing || '',
     }));
-
-    if (alumnus.registrationId) {
-      setRegisteredStatus('Yes');
-    } else {
-      setRegisteredStatus('No');
-    }
 
     setSuggestions([]);
     
@@ -220,9 +206,17 @@ export default function Register() {
         localStorage.setItem('local_registrations', JSON.stringify(existing));
       } else {
         const errData = await response.json();
-        setSubmitError(errData.error || 'Formspree submission failed. Please check fields.');
+        console.error('Formspree response error:', errData);
+        let errorMsg = 'Formspree submission failed. Please check fields.';
+        if (errData.errors && Array.isArray(errData.errors)) {
+          errorMsg = errData.errors.map((e: any) => `${e.field || 'Field'}: ${e.message}`).join(', ');
+        } else if (errData.error) {
+          errorMsg = errData.error;
+        }
+        setSubmitError(errorMsg);
       }
     } catch (err: any) {
+      console.error('Submission network error:', err);
       setSubmitError('Network failure: ' + (err?.message || 'Please check your connection.'));
     } finally {
       setIsSubmitting(false);
@@ -658,15 +652,7 @@ function AccordionField({
                     <span className="text-xs text-black/60 font-semibold uppercase tracking-wider">
                       {s.degree || ''} {s.branch || ''} · Class of {s.passingYear || 'N/A'} {s.mobile ? `· ${s.mobile}` : ''}
                     </span>
-                    {s.registrationId ? (
-                      <span className="text-[10px] text-green-700 font-bold bg-green-50 border border-green-300 px-1.5 py-0.5 rounded self-start mt-1">
-                        Registered: ID {s.registrationId}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-amber-700 font-bold bg-amber-50 border border-amber-300 px-1.5 py-0.5 rounded self-start mt-1">
-                        Not Registered
-                      </span>
-                    )}
+
                   </button>
                 ))}
               </div>

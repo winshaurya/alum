@@ -12,15 +12,15 @@ const queryClient = new QueryClient();
 function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground selection:bg-primary selection:text-primary-foreground">
-      <header className="border-b-4 border-foreground px-6 py-4 flex items-center justify-between sticky top-0 bg-background z-50">
-        <div className="font-serif font-bold text-xl tracking-tight uppercase">
+      <header className="border-b-4 border-foreground px-4 md:px-6 py-4 flex flex-col md:flex-row items-center justify-between sticky top-0 bg-background z-50 gap-3 md:gap-0">
+        <div className="font-serif font-bold text-lg md:text-xl tracking-tight uppercase text-center">
           SGSITS Alumni Assoc.
         </div>
-        <nav className="flex items-center gap-6 font-bold text-sm uppercase tracking-widest">
-          <Link href="/" className="hover:text-primary transition-colors py-2">
+        <nav className="flex items-center gap-4 md:gap-6 font-bold text-xs md:text-sm uppercase tracking-widest flex-wrap justify-center">
+          <Link href="/" className="hover:text-primary transition-colors py-1 md:py-2">
             Scan & Register
           </Link>
-          <Link href="/registry" className="hover:text-primary transition-colors py-2">
+          <Link href="/registry" className="hover:text-primary transition-colors py-1 md:py-2">
             Registry
           </Link>
         </nav>
