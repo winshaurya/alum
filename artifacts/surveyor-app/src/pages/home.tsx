@@ -1,8 +1,22 @@
 import React, { useState, useRef } from 'react';
 import { Link, useLocation } from 'wouter';
 import { createWorker } from 'tesseract.js';
-import { useGetMemberStats, getGetMemberStatsQueryKey } from '@workspace/api-client-react';
 import { Camera, FileEdit, Users, ChevronRight, Loader2 } from 'lucide-react';
+import alumniData from '../data/alumni.json';
+
+interface Alumnus {
+  registrationId: string | null;
+  firstName: string;
+  lastName: string | null;
+  fullName: string;
+  email: string | null;
+  mobile: string | null;
+  gender: string | null;
+  joiningYear: string | null;
+  passingYear: string | null;
+  degree: string | null;
+  branch: string | null;
+}
 
 // ── OCR helpers ───────────────────────────────────────────────────────────────
 
@@ -89,7 +103,33 @@ function parseOcrText(raw: string): Record<string, string> {
   if (!fullName) {
     fullName = lines.find(l => !l.includes('@') && !/\d/.test(l) && !isUrl(l) && l.length > 3) ?? '';
   }
-  fullName = fullName.replace(/^(Dr|Mr|Mrs|Ms|Prof|Er)\s+/i, m => m).trim();
+  fullName = fullName.replace(/^(Dr|Mr|Mrs|Ms|Prof|Er)\s+/i, m => m).trim().toUpperCase();
+
+  // ── Search Database ──────────────────────────────────────────────────────
+  let matchedAlumnus: Alumnus | undefined;
+
+  // 1. Match by email
+  if (email) {
+    matchedAlumnus = (alumniData as Alumnus[]).find(
+      a => a.email && a.email.toLowerCase() === email.toLowerCase()
+    );
+  }
+
+  // 2. Match by mobile
+  if (!matchedAlumnus && mobile) {
+    matchedAlumnus = (alumniData as Alumnus[]).find(
+      a => a.mobile && a.mobile.replace(/\D/g, '') === mobile.replace(/\D/g, '')
+    );
+  }
+
+  // 3. Match by Name lines in card
+  if (!matchedAlumnus && fullName) {
+    const uppercaseLines = lines.map(l => l.toUpperCase().replace(/[^A-Z\s]/g, '').trim());
+    matchedAlumnus = (alumniData as Alumnus[]).find(a => {
+      const matchName = a.fullName.toUpperCase();
+      return uppercaseLines.some(ul => ul === matchName || ul.includes(matchName) || (matchName.includes(ul) && ul.length > 5));
+    });
+  }
 
   // ── Designation & Organisation ───────────────────────────────────────────
   let designation = '';
@@ -98,7 +138,7 @@ function parseOcrText(raw: string): Record<string, string> {
   for (const line of lines) {
     const lo = line.toLowerCase();
     if (line.includes('@') || isUrl(line)) continue;
-    if (line === fullName) continue;
+    if (line.toUpperCase() === fullName) continue;
 
     if (!designation && DESIGNATION_KW.some(kw => lo.includes(kw))) {
       designation = line;
@@ -113,12 +153,37 @@ function parseOcrText(raw: string): Record<string, string> {
   const toTitle = (s: string) =>
     s.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 
+  if (matchedAlumnus) {
+    // Determine course & branch combination
+    const degree = matchedAlumnus.degree ?? '';
+    const branch = matchedAlumnus.branch ?? '';
+    const courseBranch = [degree, branch].filter(Boolean).join(' ');
+
+    return {
+      fullName: matchedAlumnus.fullName,
+      mobile: matchedAlumnus.mobile ?? mobile,
+      email: matchedAlumnus.email ?? email,
+      courseBranch: courseBranch,
+      yearOfPassing: matchedAlumnus.passingYear ?? '',
+      userRegistrationId: matchedAlumnus.registrationId ?? '',
+      registeredStatus: matchedAlumnus.registrationId ? 'Yes' : 'No',
+      isMatched: 'true',
+      organization: organization ? toTitle(organization) : (matchedAlumnus.branch ? 'SGSITS Alumni' : ''),
+      designation: designation ? toTitle(designation) : 'Alumnus',
+    };
+  }
+
   return {
-    fullName:     fullName ? fullName.toUpperCase() : '',
-    mobile:       mobile,
-    email:        email,
-    designation:  designation ? toTitle(designation) : '',
+    fullName: fullName ? fullName.toUpperCase() : '',
+    mobile: mobile,
+    email: email,
+    designation: designation ? toTitle(designation) : '',
     organization: organization ? toTitle(organization) : '',
+    courseBranch: '',
+    yearOfPassing: '',
+    userRegistrationId: '',
+    registeredStatus: 'No',
+    isMatched: 'false',
   };
 }
 
@@ -130,9 +195,50 @@ export default function Home() {
   const [scanProgress, setScanProgress] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { data: stats } = useGetMemberStats({
-    query: { queryKey: getGetMemberStatsQueryKey() }
+  // Load local registrations from localStorage
+  const [localRegistrations] = useState<any[]>(() => {
+    try {
+      const raw = localStorage.getItem('local_registrations');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
   });
+
+  // Calculate statistics client-side
+  const stats = React.useMemo(() => {
+    // Registered members in static database
+    const excelRegistered = (alumniData as Alumnus[]).filter(a => a.registrationId !== null);
+    
+    // Total registered is excel registered + local submissions
+    const total = excelRegistered.length + localRegistrations.length;
+    
+    // We assume excelRegistered are "Life" members, or calculate based on local registrations
+    let lifeMembers = excelRegistered.length;
+    let annualMembers = 0;
+    
+    for (const r of localRegistrations) {
+      if (String(r.membershipType || '').toLowerCase().includes('life')) {
+        lifeMembers++;
+      } else {
+        annualMembers++;
+      }
+    }
+    
+    // Today count
+    const today = new Date().toISOString().slice(0, 10);
+    const todayCount = localRegistrations.filter(r => {
+      const date = r.submittedAt || r.date || '';
+      return date.slice(0, 10) === today || date.includes(today);
+    }).length;
+
+    return {
+      total,
+      lifeMembers,
+      annualMembers,
+      todayCount
+    };
+  }, [localRegistrations]);
 
   const handleScanCard = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
