@@ -3,12 +3,41 @@ import { useLocation } from 'wouter';
 import { CheckCircle2, ChevronDown, AlertCircle, Loader2, Download, Phone, ArrowLeft, ArrowRight } from 'lucide-react';
 import alumniData from '../data/alumni.json';
 
+const COURSES = [
+  'B.Tech / B.E.',
+  'M.Tech / M.E.',
+  'MBA',
+  'MCA',
+  'B.Pharm',
+  'M.Pharm',
+  'M.Sc.',
+  'PhD',
+  'Other'
+];
+
+const BRANCHES = [
+  'Computer Science',
+  'Information Technology',
+  'Electronics & Telecommunication',
+  'Electronics & Instrumentation',
+  'Electrical Engineering',
+  'Mechanical Engineering',
+  'Civil Engineering',
+  'Industrial & Production',
+  'Biomedical Engineering',
+  'Pharmacy',
+  'Applied Chemistry',
+  'Applied Physics',
+  'Applied Mathematics',
+  'Other'
+];
+
 // ── Field definitions (9 essential fields) ───────────────────────────────────
 
 type FieldSpec = {
   id: string;
   label: string;
-  type: 'text' | 'select' | 'tel';
+  type: 'text' | 'select' | 'tel' | 'course-branch';
   options?: string[];
   required?: boolean;
   hint?: string;
@@ -40,8 +69,9 @@ const FIELDS: FieldSpec[] = [
   {
     id: 'courseBranch',
     label: 'Course & Branch',
-    type: 'text',
-    placeholder: 'e.g. B.E. Computer Science',
+    type: 'course-branch',
+    required: true,
+    placeholder: 'Select Course & Branch',
     hint: 'Degree and specialisation from SGSITS',
   },
   {
@@ -541,6 +571,31 @@ function AccordionField({
   const isAutoFilled = !!(ocrValue && value === ocrValue && value !== '');
   const isFilled = value.trim() !== '';
 
+  // Extract course and branch if field type is course-branch
+  let courseVal = '';
+  let branchVal = '';
+  if (field.type === 'course-branch') {
+    let normalisedVal = value;
+    if (value.startsWith('BE ')) {
+      normalisedVal = value.replace('BE ', 'B.Tech / B.E. ');
+    } else if (value.startsWith('MTech ')) {
+      normalisedVal = value.replace('MTech ', 'M.Tech / M.E. ');
+    } else if (value === 'BE') {
+      normalisedVal = 'B.Tech / B.E.';
+    } else if (value === 'MTech') {
+      normalisedVal = 'M.Tech / M.E.';
+    }
+
+    const matched = COURSES.find(c => normalisedVal.startsWith(c));
+    if (matched) {
+      courseVal = matched;
+      branchVal = normalisedVal.substring(matched.length).trim();
+    } else {
+      courseVal = '';
+      branchVal = normalisedVal;
+    }
+  }
+
   useEffect(() => {
     if (isOpen && inputRef.current) {
       setTimeout(() => (inputRef.current as HTMLElement)?.focus(), 80);
@@ -604,7 +659,39 @@ function AccordionField({
           )}
 
           <div className="relative">
-            {field.type === 'select' ? (
+            {field.type === 'course-branch' ? (
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={courseVal}
+                  onChange={e => {
+                    const course = e.target.value;
+                    const combined = [course, branchVal].filter(Boolean).join(' ');
+                    onChange(combined);
+                  }}
+                  className="w-full border-2 border-foreground bg-background px-3 py-3 text-sm md:text-base font-semibold focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                >
+                  <option value="">Course…</option>
+                  {COURSES.map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <select
+                  value={branchVal}
+                  onChange={e => {
+                    const branch = e.target.value;
+                    const combined = [courseVal, branch].filter(Boolean).join(' ');
+                    onChange(combined);
+                    if (courseVal && branch) onNext();
+                  }}
+                  className="w-full border-2 border-foreground bg-background px-3 py-3 text-sm md:text-base font-semibold focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
+                >
+                  <option value="">Branch…</option>
+                  {BRANCHES.map(b => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+            ) : field.type === 'select' ? (
               <select
                 ref={inputRef as React.RefObject<HTMLSelectElement>}
                 value={value}
