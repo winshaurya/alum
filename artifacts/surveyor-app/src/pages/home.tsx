@@ -4,6 +4,126 @@ import { createWorker } from 'tesseract.js';
 import { useGetMemberStats, getGetMemberStatsQueryKey } from '@workspace/api-client-react';
 import { Camera, FileEdit, Users, ChevronRight, Loader2 } from 'lucide-react';
 
+// ── OCR helpers ───────────────────────────────────────────────────────────────
+
+/** Strip common OCR noise from a raw line */
+function cleanLine(s: string): string {
+  return s
+    .replace(/[|\\{}[\]<>]/g, ' ')  // common OCR glyphs
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/** Score how "name-like" a line is (higher = better) */
+function nameScore(line: string): number {
+  const words = line.split(/\s+/);
+  if (words.length < 2 || words.length > 5) return 0;
+  if (/\d/.test(line)) return 0;                        // no digits in a name
+  if (line.length < 4 || line.length > 50) return 0;
+  const alphaRatio = (line.replace(/[^a-zA-Z\s.]/g, '').length) / line.length;
+  if (alphaRatio < 0.85) return 0;
+
+  let score = alphaRatio * 10;
+  // All-caps name (common on business cards)
+  if (line === line.toUpperCase()) score += 5;
+  // Title Case name
+  if (words.every(w => w[0] === w[0].toUpperCase())) score += 3;
+  // Common name prefixes
+  if (/^(Dr|Mr|Mrs|Ms|Prof|Er|Ar)\b/i.test(line)) score += 4;
+  return score;
+}
+
+const DESIGNATION_KW = [
+  'ceo','cto','coo','cfo','cmo','vp','avp','svp','md','gm','dm',
+  'manager','director','engineer','developer','architect','analyst',
+  'founder','co-founder','partner','president','secretary','treasurer',
+  'professor','principal','lecturer','head','dean','registrar',
+  'officer','executive','consultant','advisor','associate',
+  'scientist','researcher','doctor','advocate','chartered','ca ',
+  'ias','ips','ifs','irs','superintendent','inspector','commissioner',
+  'technician','operator','designer','sr.','jr.','lead','senior','junior',
+];
+
+const ORG_KW = [
+  'pvt','ltd','limited','inc','corp','llp','llc','technologies',
+  'tech','solutions','systems','services','infra','consultancy',
+  'consulting','group','enterprises','industries','projects',
+  'institute','university','college','school','academy',
+  'hospital','clinic','bank','finance','insurance','government',
+  'ministry','department','municipal','corporation','board',
+  'railways','telecom','bharat','india','national','state',
+];
+
+function parseOcrText(raw: string): Record<string, string> {
+  const lines = raw
+    .split('\n')
+    .map(cleanLine)
+    .filter(l => l.length > 1);
+
+  // ── Email ────────────────────────────────────────────────────────────────
+  const emailMatch = raw.match(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/);
+  const email = emailMatch ? emailMatch[0].toLowerCase() : '';
+
+  // ── Phone (Indian-centric, also catches plain 10-digit) ──────────────────
+  const phoneRe = /(?:(?:\+|00)91[-.\s]?)?(?:\(0\d{2,4}\)[-.\s]?)?\b([6-9]\d{9})\b|(?:\(0\d{2,4}\)[-.\s]?)(\d{6,8})/g;
+  let mobile = '';
+  let pm: RegExpExecArray | null;
+  while ((pm = phoneRe.exec(raw)) !== null) {
+    const num = (pm[1] || pm[2] || '').replace(/\D/g, '');
+    if (num.length >= 10) { mobile = num.slice(-10); break; }
+  }
+
+  // ── Website (to skip) ────────────────────────────────────────────────────
+  const isUrl = (s: string) =>
+    /https?:\/\//i.test(s) || /www\./i.test(s) || /\.(com|in|org|net|io|co)\b/i.test(s);
+
+  // ── Name ─────────────────────────────────────────────────────────────────
+  let fullName = '';
+  let bestNameScore = 0;
+  for (const line of lines) {
+    if (line.includes('@') || isUrl(line)) continue;
+    const s = nameScore(line);
+    if (s > bestNameScore) { bestNameScore = s; fullName = line; }
+  }
+  // Hard fallback: first line that has no digits and no @
+  if (!fullName) {
+    fullName = lines.find(l => !l.includes('@') && !/\d/.test(l) && !isUrl(l) && l.length > 3) ?? '';
+  }
+  fullName = fullName.replace(/^(Dr|Mr|Mrs|Ms|Prof|Er)\s+/i, m => m).trim();
+
+  // ── Designation & Organisation ───────────────────────────────────────────
+  let designation = '';
+  let organization = '';
+
+  for (const line of lines) {
+    const lo = line.toLowerCase();
+    if (line.includes('@') || isUrl(line)) continue;
+    if (line === fullName) continue;
+
+    if (!designation && DESIGNATION_KW.some(kw => lo.includes(kw))) {
+      designation = line;
+      continue;
+    }
+    if (!organization && ORG_KW.some(kw => lo.includes(kw))) {
+      organization = line;
+    }
+  }
+
+  // ── Normalise ────────────────────────────────────────────────────────────
+  const toTitle = (s: string) =>
+    s.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+
+  return {
+    fullName:     fullName ? fullName.toUpperCase() : '',
+    mobile:       mobile,
+    email:        email,
+    designation:  designation ? toTitle(designation) : '',
+    organization: organization ? toTitle(organization) : '',
+  };
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
 export default function Home() {
   const [_, setLocation] = useLocation();
   const [isScanning, setIsScanning] = useState(false);
@@ -19,84 +139,31 @@ export default function Home() {
     if (!file) return;
 
     setIsScanning(true);
-    setScanProgress('Initializing scanner...');
+    setScanProgress('Initialising scanner…');
 
     try {
-      const worker = await createWorker('eng');
-      setScanProgress('Reading card...');
+      const worker = await createWorker('eng', 1, {
+        logger: (m: any) => {
+          if (m.status === 'recognizing text') {
+            setScanProgress(`Reading… ${Math.round((m.progress ?? 0) * 100)}%`);
+          }
+        }
+      });
+
+      // Improve accuracy with better page-seg mode
+      await worker.setParameters({ tessedit_pageseg_mode: '6' as any });
+
+      setScanProgress('Reading card…');
       const { data: { text } } = await worker.recognize(file);
       await worker.terminate();
 
-      // Parse the text
-      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-      
-      const emailMatch = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-      const email = emailMatch ? emailMatch[0] : '';
-
-      const phoneMatch = text.match(/(?:\+91[-\s]?)?[6-9]\d{9}|\d{3}[-\s]\d{8}|\d{10}/);
-      const mobile = phoneMatch ? phoneMatch[0].replace(/[-\s]/g, '') : '';
-
-      let fullName = '';
-      let designation = '';
-      let organization = '';
-      let officeAddressLines: string[] = [];
-
-      const designKeywords = ['CEO', 'CTO', 'Manager', 'Director', 'Engineer', 'Founder', 'President', 'Secretary', 'Professor', 'Dr.', 'Head'];
-      const orgKeywords = ['Ltd', 'Pvt', 'Inc', 'Corp', 'Technologies', 'Solutions', 'Institute', 'University', 'College', 'Services'];
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const isEmail = line.includes('@');
-        const isPhone = /\d{5,}/.test(line);
-        const isUrl = line.toLowerCase().includes('www.') || line.toLowerCase().includes('http');
-        
-        if (isEmail || isUrl) continue;
-
-        if (!fullName && line === line.toUpperCase() && line.length > 2 && !isPhone) {
-          fullName = line;
-          continue;
-        }
-
-        const isDesignation = designKeywords.some(kw => line.toLowerCase().includes(kw.toLowerCase()));
-        if (isDesignation && !designation) {
-          designation = line;
-          continue;
-        }
-
-        const isOrg = orgKeywords.some(kw => line.toLowerCase().includes(kw.toLowerCase()));
-        if (isOrg && !organization) {
-          organization = line;
-          continue;
-        }
-
-        // Rest of the multiline address logic, simple heuristic
-        if (!isPhone && line.length > 5) {
-          officeAddressLines.push(line);
-        }
-      }
-
-      if (!fullName && lines.length > 0) {
-        // Fallback to first line that isn't a phone/email
-        const candidate = lines.find(l => !l.includes('@') && !/\d/.test(l) && !l.toLowerCase().includes('www.'));
-        if (candidate) fullName = candidate;
-      }
-
-      const parsedData = {
-        fullName: fullName.toUpperCase(),
-        mobile,
-        email,
-        designation: designation.toUpperCase(),
-        organization: organization.toUpperCase(),
-        officeAddress: officeAddressLines.join(', ')
-      };
-
-      // In real scenario we might use state or sessionStorage to pass this to /register
-      sessionStorage.setItem('ocr_data', JSON.stringify(parsedData));
+      const parsed = parseOcrText(text);
+      sessionStorage.setItem('ocr_data', JSON.stringify(parsed));
       setLocation('/register');
-      
+
     } catch (err) {
       console.error(err);
-      alert("Failed to read card. Please try manual entry.");
+      alert('Could not read the card. Please try manual entry.');
     } finally {
       setIsScanning(false);
       setScanProgress('');
@@ -106,44 +173,45 @@ export default function Home() {
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-12 lg:p-24 space-y-16">
-      
+
       {/* HEADER */}
-      <div className="text-center max-w-4xl space-y-6">
-        <h1 className="text-5xl md:text-7xl font-serif font-bold tracking-tight text-foreground uppercase leading-[1.1]">
+      <div className="text-center max-w-4xl space-y-4">
+        <h1 className="text-4xl md:text-6xl font-serif font-bold tracking-tight text-foreground uppercase leading-[1.1]">
           SGSITS Alumni Association
         </h1>
-        <p className="text-2xl md:text-3xl font-serif text-foreground/80 italic">
-          Membership Registration &mdash; General Body Elections 26 July 2026
+        <p className="text-lg md:text-2xl font-serif text-foreground/70 italic">
+          Membership Registration — General Body Elections 26 July 2026
         </p>
       </div>
 
       {/* ACTIONS */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-5xl">
-        <div 
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-4xl">
+
+        <div
           className="relative group cursor-pointer"
           onClick={() => fileInputRef.current?.click()}
         >
           <div className="absolute inset-0 bg-primary translate-x-2 translate-y-2 border-4 border-foreground" />
-          <div className="relative bg-background border-4 border-foreground p-12 h-full flex flex-col items-center justify-center text-center space-y-6 transition-transform group-hover:-translate-y-2 group-hover:-translate-x-2">
+          <div className="relative bg-background border-4 border-foreground p-10 h-full flex flex-col items-center justify-center text-center space-y-4 transition-transform group-hover:-translate-y-1 group-hover:-translate-x-1">
             {isScanning ? (
-              <div className="flex flex-col items-center space-y-4">
-                <Loader2 className="w-16 h-16 animate-spin text-primary" />
-                <span className="font-bold text-xl uppercase tracking-widest">{scanProgress}</span>
+              <div className="flex flex-col items-center space-y-3">
+                <Loader2 className="w-14 h-14 animate-spin text-primary" />
+                <span className="font-bold text-base uppercase tracking-widest">{scanProgress}</span>
               </div>
             ) : (
               <>
-                <Camera className="w-24 h-24 text-foreground" />
+                <Camera className="w-16 h-16 text-foreground" />
                 <div>
-                  <h2 className="text-3xl font-bold uppercase tracking-widest">Scan Card</h2>
-                  <p className="text-lg text-foreground/60 mt-2 font-medium">Auto-fill from business card</p>
+                  <h2 className="text-2xl font-bold uppercase tracking-widest">Scan Card</h2>
+                  <p className="text-sm text-foreground/60 mt-1 font-medium">Auto-fill from visiting/ID card</p>
                 </div>
               </>
             )}
-            <input 
-              type="file" 
-              accept="image/*" 
-              capture="environment" 
-              className="hidden" 
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
               ref={fileInputRef}
               onChange={handleScanCard}
               disabled={isScanning}
@@ -153,40 +221,39 @@ export default function Home() {
 
         <Link href="/register" className="block relative group">
           <div className="absolute inset-0 bg-foreground translate-x-2 translate-y-2 border-4 border-foreground" />
-          <div className="relative bg-background border-4 border-foreground p-12 h-full flex flex-col items-center justify-center text-center space-y-6 transition-transform group-hover:-translate-y-2 group-hover:-translate-x-2">
-            <FileEdit className="w-24 h-24 text-foreground" />
+          <div className="relative bg-background border-4 border-foreground p-10 h-full flex flex-col items-center justify-center text-center space-y-4 transition-transform group-hover:-translate-y-1 group-hover:-translate-x-1">
+            <FileEdit className="w-16 h-16 text-foreground" />
             <div>
-              <h2 className="text-3xl font-bold uppercase tracking-widest">Register Manually</h2>
-              <p className="text-lg text-foreground/60 mt-2 font-medium">Enter all details by hand</p>
+              <h2 className="text-2xl font-bold uppercase tracking-widest">Manual Entry</h2>
+              <p className="text-sm text-foreground/60 mt-1 font-medium">Enter details by hand</p>
             </div>
           </div>
         </Link>
       </div>
 
       {/* STATS */}
-      <div className="w-full max-w-5xl space-y-4">
-        <h3 className="font-bold text-sm uppercase tracking-widest text-foreground/50 text-center">Live Registration Stats</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <StatTile label="Total Registered" value={stats?.total ?? '-'} />
-          <StatTile label="Life Members" value={stats?.lifeMembers ?? '-'} />
-          <StatTile label="Annual Members" value={stats?.annualMembers ?? '-'} />
-          <StatTile label="Today's Count" value={stats?.todayCount ?? '-'} highlight />
+      <div className="w-full max-w-4xl space-y-3">
+        <h3 className="font-bold text-xs uppercase tracking-widest text-foreground/40 text-center">Live Registration Stats</h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <StatTile label="Total" value={stats?.total ?? '—'} />
+          <StatTile label="Life Members" value={stats?.lifeMembers ?? '—'} />
+          <StatTile label="Annual" value={stats?.annualMembers ?? '—'} />
+          <StatTile label="Today" value={stats?.todayCount ?? '—'} highlight />
         </div>
       </div>
 
-      {/* BOTTOM NAV */}
-      <Link href="/registry" className="inline-flex items-center gap-2 text-xl font-bold uppercase tracking-widest border-b-4 border-transparent hover:border-foreground transition-colors pb-1">
-        View Registry <ChevronRight className="w-6 h-6" />
+      <Link href="/registry" className="inline-flex items-center gap-2 text-base font-bold uppercase tracking-widest border-b-2 border-transparent hover:border-foreground transition-colors pb-1">
+        View Registry <ChevronRight className="w-4 h-4" />
       </Link>
     </div>
   );
 }
 
-function StatTile({ label, value, highlight = false }: { label: string, value: number | string, highlight?: boolean }) {
+function StatTile({ label, value, highlight = false }: { label: string; value: number | string; highlight?: boolean }) {
   return (
-    <div className={`border-4 border-foreground p-6 flex flex-col items-center justify-center text-center ${highlight ? 'bg-primary' : 'bg-background'}`}>
-      <span className="text-5xl font-serif font-bold mb-2">{value}</span>
-      <span className="text-xs uppercase tracking-widest font-bold">{label}</span>
+    <div className={`border-4 border-foreground p-5 flex flex-col items-center justify-center text-center ${highlight ? 'bg-primary' : 'bg-background'}`}>
+      <span className="text-4xl font-serif font-bold mb-1">{value}</span>
+      <span className="text-xs uppercase tracking-widest font-bold text-foreground/60">{label}</span>
     </div>
   );
 }
