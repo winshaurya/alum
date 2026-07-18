@@ -278,14 +278,14 @@ export default function Home() {
   };
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-12 lg:p-24 space-y-16">
+    <div className="flex-1 flex flex-col items-center justify-center p-4 md:p-12 lg:p-24 space-y-8 md:space-y-16">
 
       {/* HEADER */}
       <div className="text-center max-w-4xl space-y-4">
-        <h1 className="text-4xl md:text-6xl font-serif font-bold tracking-tight text-foreground uppercase leading-[1.1]">
+        <h1 className="text-3xl sm:text-4xl md:text-6xl font-serif font-bold tracking-tight text-foreground uppercase leading-[1.1]">
           SGSITS Alumni Association
         </h1>
-        <p className="text-lg md:text-2xl font-serif text-foreground/70 italic">
+        <p className="text-base sm:text-lg md:text-2xl font-serif text-foreground/70 italic">
           Membership Registration — General Body Elections 26 July 2026
         </p>
       </div>
@@ -357,9 +357,9 @@ export default function Home() {
 
 function StatTile({ label, value, highlight = false }: { label: string; value: number | string; highlight?: boolean }) {
   return (
-    <div className={`border-4 border-foreground p-5 flex flex-col items-center justify-center text-center ${highlight ? 'bg-primary' : 'bg-background'}`}>
-      <span className="text-4xl font-serif font-bold mb-1">{value}</span>
-      <span className="text-xs uppercase tracking-widest font-bold text-foreground/60">{label}</span>
+    <div className={`border-4 border-foreground p-3 md:p-5 flex flex-col items-center justify-center text-center ${highlight ? 'bg-primary' : 'bg-background'}`}>
+      <span className="text-2xl md:text-4xl font-serif font-bold mb-1">{value}</span>
+      <span className="text-[10px] md:text-xs uppercase tracking-widest font-bold text-foreground/60">{label}</span>
     </div>
   );
 }

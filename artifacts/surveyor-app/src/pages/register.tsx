@@ -342,12 +342,12 @@ export default function Register() {
         </div>
 
         {/* Warning card containing the specific requested text */}
-        <div className="border-4 border-red-500 bg-red-50/50 p-6 md:p-8 space-y-6">
-          <h2 className="text-2xl font-black text-red-700 uppercase tracking-tight flex items-center gap-2">
+        <div className="border-4 border-red-500 bg-red-50/50 p-4 md:p-8 space-y-6">
+          <h2 className="text-xl md:text-2xl font-black text-red-700 uppercase tracking-tight flex items-center gap-2">
             🚨 Important for SGSITS Alumni! 🚨
           </h2>
           
-          <div className="space-y-4 text-base font-semibold leading-relaxed text-foreground/90">
+          <div className="space-y-4 text-sm md:text-base font-semibold leading-relaxed text-foreground/90">
             <p className="text-lg text-red-600 font-extrabold uppercase tracking-wide">
               If you aren’t a registered member yet → <span className="underline">PLEASE REGISTER NOW</span>
             </p>
@@ -385,7 +385,7 @@ export default function Register() {
           href="https://sgsitsalumniassociation.com/registration"
           target="_blank"
           rel="noopener noreferrer"
-          className="group relative w-full flex items-center justify-between border-4 border-foreground bg-primary text-black px-6 py-5 text-lg font-black uppercase tracking-widest overflow-hidden transition-all duration-300 hover:bg-black hover:text-white"
+          className="group relative w-full flex items-center justify-between border-4 border-foreground bg-primary text-black px-4 py-4 md:px-6 md:py-5 text-base md:text-lg font-black uppercase tracking-widest overflow-hidden transition-all duration-300 hover:bg-black hover:text-white"
         >
           <span>Register Online Now</span>
           <span className="flex items-center gap-1 transition-transform duration-300 group-hover:translate-x-2">
@@ -452,8 +452,8 @@ export default function Register() {
             Change Registration Status
           </button>
         </div>
-        <h1 className="text-3xl font-serif font-bold uppercase tracking-tight">New Registration</h1>
-        <p className="text-sm text-foreground/50 font-medium uppercase tracking-widest">
+        <h1 className="text-2xl md:text-3xl font-serif font-bold uppercase tracking-tight">New Registration</h1>
+        <p className="text-xs md:text-sm text-foreground/50 font-medium uppercase tracking-widest">
           {filledCount} of {FIELDS.length} fields filled
         </p>
 
